@@ -51,7 +51,19 @@ img,video{max-width:100%;border-radius:8px;margin-top:8px}
 <button id="b6">Tester les notifications</button>
 <div class="r" id="r6">Menu du navigateur : « Ajouter à l'écran d'accueil ».</div></div>
 
+<div class="t"><h2>7. Connexion Google (droits de chaque utilisateur)</h2>
+<input id="cid" placeholder="Identifiant client Google (se termine par .apps.googleusercontent.com)" style="width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #444;background:#16181c;color:#e8e8e8;font-size:14px">
+<button id="b7">Se connecter avec Google</button>
+<div class="r" id="r7">En attente</div>
+<button id="b7b">Lister mes 5 derniers fichiers Drive (noms seulement)</button>
+<div class="r" id="r7b"></div>
+<input id="sid" placeholder="Identifiant d'une feuille Google à tester (facultatif)" style="width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #444;background:#16181c;color:#e8e8e8;font-size:14px">
+<button id="b7c">Lire les 3 premières cellules de cette feuille</button>
+<div class="r" id="r7c"></div>
+<div class="r w">Lecture seule. Le jeton reste dans ce téléphone et rien n'est envoyé ailleurs qu'à Google.</div></div>
+
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 function show(id,t,c){var e=document.getElementById(id);e.textContent=t;e.className='r '+(c||'')}
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(function(){show('r5','Service worker : installé','ok')}).catch(function(e){show('r5','Service worker : '+e.message,'ko')})}else show('r5','Service worker : non disponible','ko');
@@ -100,6 +112,39 @@ document.getElementById('b5').addEventListener('click',function(){
   var rq=indexedDB.open('essai',1);rq.onupgradeneeded=function(){rq.result.createObjectStore('s',{autoIncrement:true})};
   rq.onsuccess=function(){var db=rq.result;var tx=db.transaction('s','readwrite');tx.objectStore('s').add({date:new Date().toISOString(),enLigne:navigator.onLine});
     tx.oncomplete=function(){var c=db.transaction('s').objectStore('s').count();c.onsuccess=function(){show('r5b','Saisie enregistrée dans le téléphone ('+c.result+' au total)','ok')}}};
+});
+var tok=null;
+try{var sc=localStorage.getItem('essai_cid');if(sc)document.getElementById('cid').value=sc}catch(x){}
+document.getElementById('b7').addEventListener('click',function(){
+  var cid=document.getElementById('cid').value.trim();
+  if(!cid){show('r7','Colle d\'abord l\'identifiant client','ko');return}
+  try{localStorage.setItem('essai_cid',cid)}catch(x){}
+  if(!window.google||!google.accounts){show('r7','Bibliothèque Google non chargée (réseau ?)','ko');return}
+  var c=google.accounts.oauth2.initTokenClient({client_id:cid,
+    scope:'openid email profile https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/spreadsheets.readonly',
+    callback:async function(r){
+      if(r.error){show('r7','Refusé : '+r.error+' '+(r.error_description||''),'ko');return}
+      tok=r.access_token;
+      try{var u=await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+tok}})).json();
+        show('r7','Connecté : '+u.name+' ('+u.email+')'+(u.hd?' — domaine '+u.hd:''),'ok')}catch(x){show('r7','Connecté, profil illisible : '+x.message,'w')}
+    },error_callback:function(e){show('r7','Échec : '+(e.type||'')+' '+(e.message||''),'ko')}});
+  c.requestAccessToken();
+});
+document.getElementById('b7b').addEventListener('click',async function(){
+  if(!tok){show('r7b','Connecte-toi d\'abord','ko');return}
+  try{var r=await fetch('https://www.googleapis.com/drive/v3/files?pageSize=5&orderBy=modifiedTime%20desc&fields=files(name,mimeType)',{headers:{Authorization:'Bearer '+tok}});
+    var j=await r.json();if(!r.ok){show('r7b','Erreur '+r.status+' : '+(j.error&&j.error.message),'ko');return}
+    show('r7b','OK, accès Drive avec TES droits :\n'+j.files.map(function(f){return '• '+f.name}).join('\n'),'ok')}catch(x){show('r7b','Erreur : '+x.message,'ko')}
+});
+document.getElementById('b7c').addEventListener('click',async function(){
+  var id=document.getElementById('sid').value.trim();
+  if(!tok){show('r7c','Connecte-toi d\'abord','ko');return}
+  if(!id){show('r7c','Colle un identifiant de feuille','ko');return}
+  try{var r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id)+'/values/A1:C3',{headers:{Authorization:'Bearer '+tok}});
+    var j=await r.json();
+    if(r.status===403||r.status===404){show('r7c','ACCÈS REFUSÉ par Google ('+r.status+') : cette personne n\'a pas les droits sur cette feuille','w');return}
+    if(!r.ok){show('r7c','Erreur '+r.status+' : '+(j.error&&j.error.message),'ko');return}
+    show('r7c','OK, lecture autorisée par Google : '+(j.values?j.values.length+' lignes lues':'plage vide'),'ok')}catch(x){show('r7c','Erreur : '+x.message,'ko')}
 });
 document.getElementById('b6').addEventListener('click',async function(){
   if(!('Notification' in window)){show('r6','Notifications non disponibles','ko');return}
