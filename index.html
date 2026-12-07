@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#16181c">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Essai application web</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#16181c;color:#e8e8e8;margin:0;padding:16px;max-width:640px}
+h1{font-size:20px;margin:0 0 4px}p.s{color:#9aa;margin:0 0 16px;font-size:14px}
+.t{background:#22262c;border-radius:10px;padding:12px;margin-bottom:12px}
+.t h2{font-size:16px;margin:0 0 8px}
+button,label.b{display:block;width:100%;box-sizing:border-box;text-align:center;background:#2d6cdf;color:#fff;border:0;border-radius:8px;padding:14px;font-size:16px;margin:6px 0}
+input[type=file]{display:none}
+.r{font-size:14px;margin-top:6px;white-space:pre-wrap;word-break:break-word}
+.ok{color:#4cd964}.ko{color:#ff6b6b}.w{color:#ffcc00}
+img,video{max-width:100%;border-radius:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Essai application web</h1>
+<p class="s">Page de test sans aucune donnée. Appuie sur chaque bouton et envoie une capture d'écran à Claude.</p>
+
+<div class="t"><h2>1. Appareil photo (direct)</h2>
+<label class="b" for="cam">Prendre une photo</label>
+<input id="cam" type="file" accept="image/*" capture="environment">
+<div class="r" id="r1">En attente</div><div id="p1"></div></div>
+
+<div class="t"><h2>2. Position GPS</h2>
+<button id="b2">Demander ma position</button>
+<div class="r" id="r2">En attente</div></div>
+
+<div class="t"><h2>3. Scanner de code-barres en direct</h2>
+<button id="b3">Ouvrir le scanner</button>
+<video id="v3" playsinline muted style="display:none"></video>
+<div class="r" id="r3">En attente</div></div>
+
+<div class="t"><h2>4. Lecture d'un code-barres sur photo</h2>
+<label class="b" for="bc">Photographier un code-barres</label>
+<input id="bc" type="file" accept="image/*" capture="environment">
+<div class="r" id="r4">En attente</div></div>
+
+<div class="t"><h2>5. Hors-ligne</h2>
+<div class="r" id="r5">…</div>
+<button id="b5">Enregistrer une saisie hors-ligne</button>
+<div class="r" id="r5b"></div>
+<div class="r w">Test : ouvre une fois la page en ligne, active le mode avion, rouvre-la, enregistre une saisie, puis reviens en ligne.</div></div>
+
+<div class="t"><h2>6. Installation et notifications</h2>
+<button id="b6">Tester les notifications</button>
+<div class="r" id="r6">Menu du navigateur : « Ajouter à l'écran d'accueil ».</div></div>
+
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+function show(id,t,c){var e=document.getElementById(id);e.textContent=t;e.className='r '+(c||'')}
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(function(){show('r5','Service worker : installé','ok')}).catch(function(e){show('r5','Service worker : '+e.message,'ko')})}else show('r5','Service worker : non disponible','ko');
+document.getElementById('cam').addEventListener('change',function(e){
+  var f=e.target.files[0];if(!f){show('r1','Aucune photo reçue','ko');return}
+  show('r1','OK : photo reçue ('+Math.round(f.size/1024)+' Ko)','ok');
+  var i=document.createElement('img');i.src=URL.createObjectURL(f);var p=document.getElementById('p1');p.textContent='';p.appendChild(i);
+});
+document.getElementById('b2').addEventListener('click',function(){
+  if(!navigator.geolocation){show('r2','Non disponible','ko');return}
+  show('r2','Demande en cours…','w');
+  navigator.geolocation.getCurrentPosition(function(p){
+    show('r2','OK : '+p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5)+' (précision '+Math.round(p.coords.accuracy)+' m)','ok');
+  },function(er){show('r2','Refusé ou bloqué : '+er.message,'ko')},{enableHighAccuracy:true,timeout:15000});
+});
+var stream=null;
+document.getElementById('b3').addEventListener('click',async function(){
+  var v=document.getElementById('v3');
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    v.srcObject=stream;v.style.display='block';await v.play();
+    show('r3','Caméra ouverte : vise un code-barres…','w');
+    var det=('BarcodeDetector' in window)?new BarcodeDetector():null;
+    var zx=(!det&&window.ZXing)?new ZXing.BrowserMultiFormatReader():null;
+    var t=setInterval(async function(){
+      try{
+        var txt=null;
+        if(det){var r=await det.detect(v);if(r.length)txt=r[0].rawValue+' ('+r[0].format+') [détecteur du navigateur]'}
+        else if(zx){var res=await zx.decodeOnceFromVideoElement(v);txt=res.getText()+' [ZXing]'}
+        if(txt){clearInterval(t);show('r3','OK : '+txt,'ok');stream.getTracks().forEach(function(s){s.stop()});v.style.display='none'}
+      }catch(x){}
+    },500);
+  }catch(x){show('r3','Caméra refusée ou absente : '+x.message,'ko')}
+});
+document.getElementById('bc').addEventListener('change',async function(e){
+  var f=e.target.files[0];if(!f){show('r4','Aucune photo reçue','ko');return}
+  try{
+    if('BarcodeDetector' in window){var bmp=await createImageBitmap(f);var r=await new BarcodeDetector().detect(bmp);show('r4',r.length?'OK : '+r[0].rawValue+' ('+r[0].format+')':'Photo lue, aucun code trouvé',r.length?'ok':'w');return}
+    var img=new Image();img.src=URL.createObjectURL(f);await img.decode();
+    var res=await new ZXing.BrowserMultiFormatReader().decodeFromImageElement(img);show('r4','OK : '+res.getText()+' [ZXing]','ok');
+  }catch(x){show('r4','Aucun code lu : '+x.message,'ko')}
+});
+function net(){show('r5',(document.getElementById('r5').textContent.split('\n')[0]||'')+'\nRéseau : '+(navigator.onLine?'en ligne':'HORS LIGNE'),navigator.onLine?'ok':'ko')}
+window.addEventListener('online',net);window.addEventListener('offline',net);
+document.getElementById('b5').addEventListener('click',function(){
+  var rq=indexedDB.open('essai',1);rq.onupgradeneeded=function(){rq.result.createObjectStore('s',{autoIncrement:true})};
+  rq.onsuccess=function(){var db=rq.result;var tx=db.transaction('s','readwrite');tx.objectStore('s').add({date:new Date().toISOString(),enLigne:navigator.onLine});
+    tx.oncomplete=function(){var c=db.transaction('s').objectStore('s').count();c.onsuccess=function(){show('r5b','Saisie enregistrée dans le téléphone ('+c.result+' au total)','ok')}}};
+});
+document.getElementById('b6').addEventListener('click',async function(){
+  if(!('Notification' in window)){show('r6','Notifications non disponibles','ko');return}
+  var p=await Notification.requestPermission();show('r6','Notifications : '+p,p==='granted'?'ok':'w');
+  if(p==='granted'){try{var reg=await navigator.serviceWorker.ready;reg.showNotification('Essai',{body:'Notification locale reçue'})}catch(x){show('r6','Notifications : '+p+' / affichage impossible : '+x.message,'w')}}
+});
+</script>
+</body>
+</html>
